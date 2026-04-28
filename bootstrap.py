@@ -16,8 +16,15 @@ os.environ["TTS_HOME"] = str(Path(_HOME) / ".local" / "share" / "tts")
 os.environ["HF_HOME"] = str(Path(_HOME) / ".cache" / "huggingface")
 os.environ["TORCH_HOME"] = str(Path(_HOME) / ".cache" / "torch")
 os.environ["XDG_CACHE_HOME"] = str(Path(_HOME) / ".cache")
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+# Auto-accept the Coqui CPML non-commercial license so the TTS library
+# never prompts for stdin input in a server context.
+# Users of this software implicitly agree to https://coqui.ai/cpml.
+os.environ["COQUI_TOS_AGREED"] = "1"
+
+# HF_HUB_OFFLINE and TRANSFORMERS_OFFLINE must NOT be set unconditionally:
+# XTTS uses transformers tokenizers that require a network fetch on first run.
+# We leave these unset and let the TTS/HF libraries use their own caching logic.
 
 
 # ---------------------------------------------------------------------------
