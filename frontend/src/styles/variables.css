@@ -21,6 +21,10 @@
   --color-error-50: #fef2f2;
   --color-error-600: #dc2626;
 
+  /* Warning — amber */
+  --color-warning-50: #fffbeb;
+  --color-warning-500: #f59e0b;
+
   /* Neutral */
   --color-border: #e2e8f0;
   --color-text: #0f172a;

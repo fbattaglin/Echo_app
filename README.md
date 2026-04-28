@@ -50,7 +50,7 @@ uv sync --frozen
 cd frontend && npm install && cd ..
 ```
 
-> On the first run, `GET /api/speakers` downloads the XTTS v2 model (~1.7 GB). This takes a few minutes once; subsequent loads are instant.
+> On the first run, `GET /api/speakers` downloads the XTTS v2 model (~1.7 GB). This takes a few minutes once; subsequent loads are instant. The UI displays a warm-up indicator during this phase.
 
 ---
 
@@ -123,7 +123,7 @@ The FastAPI backend exposes an OpenAPI spec at `http://localhost:8000/docs`.
 | `POST /api/batch/preview` | Preview columns and rows of an `.xlsx` file |
 | `POST /api/batch` | Enqueue a batch job → returns `job_id` |
 | `GET /api/jobs/{id}` | Job status; falls back to disk after restart |
-| `GET /api/jobs/{id}/audio` | Stream the finished MP3 or ZIP |
+| `GET /api/jobs/{id}/audio` | Stream the finished MP3 or ZIP (supports range requests) |
 | `WS /ws/jobs/{id}` | Real-time progress (15 s keepalive pings) |
 
 ---
@@ -146,8 +146,8 @@ Echo/
 │   └── routes/           # FastAPI routers: health, speakers, synthesize, batch, jobs, ws
 └── frontend/src/
     ├── api/client.ts     # Typed fetch + WebSocket helpers
-    ├── hooks/            # useJob, useFormJob, useSpeakers, useExcelPreview, useElapsedSeconds
-    ├── components/       # AudioPlayer (WaveSurfer), JobProgress, VoiceConfig, BackendGate
+    ├── hooks/            # useJob, useFormJob, useSpeakers, useExcelPreview, useElapsedSeconds, useToast
+    ├── components/       # AudioPlayer (WaveSurfer), JobProgress, VoiceConfig, BackendGate, Toast
     └── pages/            # SynthesizePage, BatchPage
 ```
 
@@ -158,6 +158,7 @@ Echo/
 - `uvicorn workers=1` — each worker loads a separate model copy.
 - `speaker_wav` and `speaker` are mutually exclusive in the XTTS API.
 - React pages stay **always mounted** (hidden via Tailwind `hidden`) to preserve WaveSurfer instances across tab switches.
+- `AudioPlayer` memoizes the audio URL with `useMemo` — `audioUrl()` embeds `Date.now()` for cache-busting, so without memoization every re-render produces a new URL, triggering an infinite WaveSurfer re-init loop that prevents playback.
 
 ---
 

@@ -25,6 +25,10 @@ const config: Config = {
           50: "var(--color-error-50)",
           600: "var(--color-error-600)",
         },
+        warning: {
+          50: "var(--color-warning-50)",
+          500: "var(--color-warning-500)",
+        },
         border: "var(--color-border)",
       },
       borderRadius: {

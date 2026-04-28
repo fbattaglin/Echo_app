@@ -6,6 +6,13 @@ interface Props {
   job: JobState;
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Queued…",
+  running: "Processing…",
+  done: "Complete",
+  error: "Failed",
+};
+
 export function JobProgress({ job }: Props) {
   const running = job.status === "running" || job.status === "pending";
   const elapsed = useElapsedSeconds(running, { preserveOnStop: true });
@@ -18,22 +25,41 @@ export function JobProgress({ job }: Props) {
         : "bg-primary-600";
 
   const pct = Math.round(job.progress * 100);
+  const statusLabel = job.status ? STATUS_LABELS[job.status] ?? "Processing…" : "Processing…";
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex justify-between text-xs text-[var(--color-text-muted)]">
-        <span>{job.message ?? "Processing…"}</span>
-        <span>{elapsed > 0 ? `${elapsed}s` : ""}</span>
+    <div className="space-y-2">
+      {/* Label row */}
+      <div className="flex justify-between items-center text-xs">
+        <span className="text-[var(--color-text-muted)]">
+          {job.message ?? statusLabel}
+        </span>
+        <span className="text-[var(--color-text-muted)] tabular-nums opacity-70">
+          {elapsed > 0 ? `${elapsed}s` : ""}
+        </span>
       </div>
-      <div className="h-2 rounded-full bg-primary-50 overflow-hidden">
+
+      {/* Progress track */}
+      <div
+        className="h-1.5 rounded-full bg-primary-50 overflow-hidden"
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label="Job progress"
+      >
         <div
-          className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+          className={`h-full rounded-full transition-all duration-500 ease-out ${barColor}`}
           style={{ width: `${pct}%` }}
         />
       </div>
-      {job.error_message && (
-        <p className="text-xs text-error-600">{job.error_message}</p>
-      )}
+
+      {/* Percentage */}
+      <div className="flex justify-end">
+        <span className="text-xs text-[var(--color-text-muted)] tabular-nums opacity-60">
+          {pct}%
+        </span>
+      </div>
     </div>
   );
 }

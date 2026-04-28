@@ -2,30 +2,29 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
-
-Echo is a production-grade Text-to-Speech web application. Users paste text (up to 10,000 chars), pick a built-in speaker or upload a voice sample for cloning, and synthesize MP3 audio with real-time WebSocket progress. A batch mode accepts `.xlsx` files and produces a ZIP of MP3s. The backend uses Coqui XTTS v2 (~1.7 GB model) on CPU or CUDA. The spec is `echo_project_spec.md`.
-
 ## Commands
 
 ```bash
-# Install Python deps
+# Python deps
 uv sync --frozen
 
-# Install frontend deps
+# Frontend deps
 cd frontend && npm install
 
-# Run backend (uvicorn on :8000)
-.venv/bin/python run_api.py
-
-# Run frontend dev server (Vite on :5173, proxies /api and /ws to :8000)
-cd frontend && npm run dev
-
-# Run both together
+# Run both servers (backend :8000, frontend :5173)
 ./dev.sh
 
-# Run tests
+# Backend only
+.venv/bin/python run_api.py
+
+# Frontend only
+cd frontend && npm run dev
+
+# Tests (full suite + coverage)
 .venv/bin/python -m pytest tests/ -v --cov=core --cov-report=term-missing
+
+# Single test file
+.venv/bin/python -m pytest tests/test_backends.py -v
 
 # TypeScript check
 cd frontend && npx tsc --noEmit
@@ -34,83 +33,75 @@ cd frontend && npx tsc --noEmit
 cd frontend && npx eslint src/
 
 # Batch CLI
-.venv/bin/python batch_process.py <xlsx_path> <column> [--lang en] [--speaker default] [--output dir]
+.venv/bin/python batch_process.py <xlsx> <column> [--lang en] [--speaker name] [--rows 0-49] [--output dir]
 ```
 
 ## Architecture
 
-### Build Order (implement in this sequence)
-1. `pyproject.toml` + `frontend/package.json` + Vite/Tailwind/TS config
-2. `bootstrap.py` — must exist before any TTS/torch code
-3. `core/` modules
-4. `api/` — start with `job_store.py`, then workers, then routes
-5. `frontend/src/`
-6. `tests/`
+### Entry points
 
-### Backend
+Every entry point (`run_api.py`, `echo.py`, `batch_process.py`) must start with `import bootstrap` as the **very first statement**. `bootstrap.py` sets TTS/HF/Torch cache env vars, monkeypatches `os.makedirs`/`os.path.exists`/`builtins.open` to redirect `/root/…` paths, forces `torch.load(weights_only=False)`, and patches Coqui internals — all before any TTS or torch import. Skipping it breaks model loading silently.
 
-**bootstrap.py** — most critical file. Must be `import bootstrap` as line 1 of every entry point (`run_api.py`, `echo.py`, `batch_process.py`). Sets env vars (`TTS_HOME`, `HF_HOME`, `TORCH_HOME`, etc.), monkeypatches `os.makedirs`/`os.path.exists`/`builtins.open` to redirect `/root/...` paths, patches `torch.load` to force `weights_only=False`, and patches Coqui internals.
+`bootstrap.py` also sets `COQUI_TOS_AGREED=1` to bypass the interactive stdin prompt that Coqui TTS shows on first download. Without this, the server hangs with `EOFError` in a non-TTY context. `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` must **not** be set unconditionally — XTTS needs a network fetch for transformers tokenizers on first run.
 
-**core/** — domain logic, no FastAPI:
-- `text_extractor.py`: Spanish-first date normalization (`_MESES` dict), PDF (PyMuPDF), EPUB (BeautifulSoup)
-- `audio_converter.py`: `prepare_speaker_wav` resamples to 22050 Hz mono WAV (XTTS format); `to_mp3` at 44100 Hz / 128 kbps; `temp_speaker_wav` context manager (always use this, never bare `prepare_speaker_wav`)
-- `backends.py`: `TTSBackend` Protocol, `XTTSv2Backend` (language-aware, speaker_wav and speaker are mutually exclusive), `GenericBackend`; `get_backend(model_name)` selects by string match
-- `batch_processor.py`: `process_to_zip` — per-row error isolation, empty rows silently skipped, monotonic `on_progress(done, total)`
+### Backend layers
 
-**tts_core.py** (`EchoCore`) — facade: lazy `load_model`, `get_speakers` (tries 4 attribute paths, cached), `generate_audio` (normalizes text, auto-picks speaker for multi-speaker, delegates to backend).
+**`core/`** — pure domain logic, no FastAPI:
+- `text_extractor.py` — Spanish-first date normalisation (`_MESES` dict → `dd de <mes> de yyyy`); also extracts PDF (PyMuPDF) and EPUB (BeautifulSoup).
+- `audio_converter.py` — `prepare_speaker_wav` resamples uploaded audio to 22050 Hz mono WAV (XTTS requirement); `to_mp3` converts to 44100 Hz / 128 kbps. **Always use `temp_speaker_wav(bytes, suffix)` context manager** — never call `prepare_speaker_wav` directly, it doesn't clean up on exceptions.
+- `backends.py` — `TTSBackend` Protocol; `XTTSv2Backend` enforces `speaker_wav ↔ speaker` mutual exclusivity (passing both raises a TTS error); `GenericBackend` drops both. `get_backend(model_name)` selects by `"xtts_v2" in model_name`.
+- `batch_processor.py` — per-row error isolation (one failure doesn't abort the batch), empty/None rows silently skipped, monotonic `on_progress(done, total)` callback.
 
-**api/** — FastAPI layer:
-- `dependencies.py`: `@lru_cache(maxsize=1)` singletons for `get_core`, `get_store`, `get_executor`. Never instantiate elsewhere. Executor is `ThreadPoolExecutor(max_workers=1)`.
-- `job_store.py`: in-memory `dict[str, JobRecord]` with `threading.Lock`; thread→asyncio bridge via `loop.call_soon_threadsafe(queue.put_nowait, msg)`
-- `tts_worker.py`: `run_synthesize_job` (progress bands: 0.05→0.10→0.15→0.20→0.90→1.00) and `run_batch_job` (bands 0.10–0.95)
-- `app.py`: lifespan sets event loop on store, starts cleanup task; CORS from env `CORS_ORIGINS`; static `/` → `frontend/app.html`
-- Routes under `/api/`; WebSocket routes under `/ws/` (Vite proxy assumption); WS sends `{"type":"ping"}` keepalive every 15s — frontend must filter
+**`tts_core.py` (`EchoCore`)** — facade over the TTS library:
+- Lazy `load_model()` — only downloads/loads on first call; safe to call repeatedly.
+- `get_speakers()` — tries 4 attribute paths on the TTS object; result is cached; cache cleared on model swap.
+- `generate_audio()` — normalises text, truncates at 10 000 chars, auto-selects first speaker for multi-speaker models when none supplied, delegates to the backend.
+
+**`api/`** — FastAPI application:
+- `dependencies.py` — `@lru_cache(maxsize=1)` singletons: `get_core()`, `get_store()`, `get_executor()`. Never instantiate these outside of `Depends()`.
+- `job_store.py` — in-memory `dict[str, JobRecord]` guarded by `threading.Lock`. Thread→asyncio bridge: `update_progress()` calls `loop.call_soon_threadsafe(queue.put_nowait, msg)` — the only safe way to push from a worker thread into the event loop.
+- `tts_worker.py` — `run_synthesize_job` (progress bands 0.05 → 0.10 → 0.15 → 0.20 → 0.90 → 1.00) and `run_batch_job` (0.10–0.95). Both run inside the single-worker executor.
+- `routes/ws.py` — **subscribe before reading state** (the queue is created first, then current state is checked) to avoid losing events in the window between read and subscribe. Keepalive: `{"type":"ping"}` every 15s.
+- Routes registered under `/api/`; WebSocket under `/ws/` (no prefix — Vite proxy relies on this).
+- `app.py` lifespan: sets event loop on store, starts TTL cleanup task (24 h), shuts down executor with `cancel_futures=False` (never interrupt mid-synthesis).
 
 ### Frontend
 
-- `main.tsx`: `QueryClientProvider` with `retry: 1, staleTime: 30_000`
-- `App.tsx`: `BackendGate` polls `/api/health` every 2s up to 30 attempts (60s); pages are **always mounted**, hidden via Tailwind `hidden` — NOT unmounted (preserves WaveSurfer and job state)
-- `src/api/client.ts`: typed fetch wrappers; `audioUrl(id)` appends `?t=Date.now()` for cache-busting; `connectJobWs` filters pings
-- `useSpeakers`: `staleTime: Infinity, retry: 8, retryDelay: 15_000` (model cold-load takes 30–60s)
-- `useJob`: subscribes WS, sets `done=true` on terminal status or unexpected close
-- Design tokens flow: `styles/variables.css` (CSS vars) → `tailwind.config.ts` (refs `var(--*)`) → `theme.ts` (typed JS exports for WaveSurfer). Never hardcode hex values in components.
+- `App.tsx` — `BackendGate` polls `/api/health` every 2s up to 30 attempts. Pages (`SynthesizePage`, `BatchPage`) are **always mounted** and toggled with Tailwind `hidden` — never conditional-rendered. This preserves WaveSurfer instances and job state across tab switches.
+- `src/api/client.ts` — typed fetch wrappers; `audioUrl(id)` appends `?t=Date.now()` to bust cache on download. `connectJobWs` filters `{"type":"ping"}` frames silently.
+- `useSpeakers` — `staleTime: Infinity, retry: 8, retryDelay: 15_000`. XTTS cold-load takes 30–60s; the hook must stay patient.
+- `useJob` — marks `done: true` on both terminal status **and** unexpected WebSocket close, so the UI never hangs on a dropped connection.
+- `useToast` / `Toast.tsx` — lightweight context-based notification system. `useToast` lives in `hooks/useToast.ts` (hook only); `Toast.tsx` exports `ToastProvider` (component only). Kept separate because ESLint's `react-refresh/only-export-components` rule forbids mixing hooks and components in one file.
+- Design tokens: `styles/variables.css` (CSS custom properties) → `tailwind.config.ts` (`var(--*)` references) → `theme.ts` (typed JS exports for WaveSurfer). Never hardcode hex values in components.
+- `AudioPlayer.tsx` — **critical**: the audio URL must be memoized with `useMemo(() => audioUrl(jobId), [jobId])`. `audioUrl()` embeds `Date.now()`, so every render produces a new string. Without `useMemo`, the `useEffect([url])` dependency fires on every render, WaveSurfer is destroyed and re-created in an infinite loop, and audio never plays. The download `<a href>` calls `audioUrl(jobId)` directly (not the memoized value) so it always gets a fresh cache-busting timestamp. Also ignore `AbortError` in WaveSurfer cleanup — React Strict Mode double-mount fires `destroy()` on the first instance before it finishes loading.
+- `BackendLoading.tsx` — uses a breathing animation (`animate-breathe` keyframe) on the logo and transitions messaging at 5 s from "Connecting…" to "Warming up the AI engine…" to set user expectations during cold start.
 
-### Data Flow
+### Data flow
 
 ```
 POST /api/synthesize → 202 {job_id}
-  └─ ThreadPoolExecutor → run_synthesize_job
-       └─ EchoCore.generate_audio → XTTS → WAV → MP3
-            └─ store.update_progress → loop.call_soon_threadsafe → WS queue → frontend
+  └─ executor.submit(run_synthesize_job)           # worker thread
+       └─ EchoCore.generate_audio → XTTS → WAV
+            └─ AudioConverter.to_mp3
+                 └─ store.update_progress()
+                      └─ call_soon_threadsafe → asyncio queue → WS → frontend
 ```
 
-## Critical Constraints (non-negotiable)
+## Non-negotiable constraints
 
-1. **`import bootstrap` must be line 1** of every entry point — skipping silently breaks model loading.
-2. **PyTorch pinned to 2.4.1** — 2.5+ breaks XTTS; pin `torchaudio` and `TTS` to compatible versions.
-3. **`ThreadPoolExecutor(max_workers=1)`** — concurrent XTTS inference causes OOM/CUDA corruption.
-4. **`uvicorn workers=1`** — each worker loads a separate model copy.
-5. **`speaker_wav` and `speaker` are mutually exclusive** in XTTS API — passing both raises an error.
-6. **Always use `temp_speaker_wav` context manager** — never call `prepare_speaker_wav` directly.
-7. **Never expose absolute paths to clients** — return basenames only (`output_filename` field).
-8. **UUID v4 regex validation** on `job_id` path param (path-traversal protection).
-9. **WS: subscribe before reading state** — events between read+subscribe are lost.
-10. **React pages stay mounted** — use `hidden`, not conditional rendering.
-11. **ffmpeg is a hard system dep** (`brew install ffmpeg` / `apt install ffmpeg`).
-12. **`torch.load(weights_only=False)`** — bootstrap monkeypatches this automatically.
-
-## Verification Checklist
-
-After implementation, all 12 must pass before declaring done:
-1. `uv sync --frozen` succeeds
-2. `cd frontend && npm install` succeeds
-3. All pytest tests pass, coverage > 80%
-4. `curl localhost:8000/api/health` → `model_loaded: false`
-5. `curl localhost:8000/api/speakers` returns non-empty list within 60s; second call is instant
-6. `npm run dev` → BackendGate clears within 60s at `localhost:5173`
-7. Synthesize 200 chars English → progress 0.05→0.20→0.90 → WaveSurfer plays
-8. Voice clone with 6s WAV → audio sounds like the uploaded voice
-9. Batch: 3-row xlsx → preview correct → ZIP has 3 MP3s
-10. `npx tsc --noEmit && npx eslint src/` — zero errors
-11. Restart backend → completed jobs still listed (disk fallback in `GET /api/jobs/{id}`)
-12. WS disconnect mid-job → frontend marks done, no infinite spinner
+| Constraint | Reason |
+|-----------|--------|
+| `import bootstrap` first in every entry point | Patches torch/Coqui before import; skipping breaks model loading silently |
+| `COQUI_TOS_AGREED=1` in bootstrap | Prevents `EOFError` from `input()` call in non-TTY server context |
+| Do NOT set `HF_HUB_OFFLINE` unconditionally | XTTS transformers tokenizers need network on first run |
+| `torch==2.4.1` pinned | 2.5+ breaks XTTS; do not upgrade |
+| `ThreadPoolExecutor(max_workers=1)` | XTTS holds ~1.7 GB; concurrent inference causes OOM or CUDA corruption |
+| `uvicorn workers=1` | Each worker loads a separate model copy |
+| `speaker_wav` ↔ `speaker` mutually exclusive | Passing both raises an error in the TTS API |
+| `temp_speaker_wav` context manager only | Guarantees cleanup; bare `prepare_speaker_wav` does not |
+| Return basenames only to clients | `output_filename` field must never be an absolute path |
+| UUID v4 regex on job routes | Path-traversal protection |
+| Pages always mounted (`hidden`) | Unmounting destroys WaveSurfer and loses in-flight job state |
+| `useMemo` for `audioUrl` in `AudioPlayer` | Without it, every render produces a new URL → infinite WaveSurfer re-init loop → audio never plays |
+| `useToast` in `hooks/`, `ToastProvider` in `components/` | ESLint `react-refresh/only-export-components` forbids mixing hooks and components in one file |
+| ffmpeg system dep required | `brew install ffmpeg` / `apt install ffmpeg` — no Python fallback |
