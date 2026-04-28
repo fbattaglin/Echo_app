@@ -1,0 +1,12 @@
+/* filepath: frontend/src/index.css */
+@import "./styles/variables.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text);
+  font-family: system-ui, -apple-system, sans-serif;
+}

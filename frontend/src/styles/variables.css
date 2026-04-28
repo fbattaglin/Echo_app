@@ -1,0 +1,38 @@
+/* filepath: frontend/src/styles/variables.css */
+/* Premium Minimal Light — single source of truth for all design tokens */
+:root {
+  /* Surface */
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+
+  /* Primary — blue ramp */
+  --color-primary-50: #eff6ff;
+  --color-primary-100: #dbeafe;
+  --color-primary-500: #3b82f6;
+  --color-primary-600: #2563eb;
+  --color-primary-700: #1d4ed8;
+  --color-primary-900: #1e3a8a;
+
+  /* Success — green */
+  --color-success-50: #f0fdf4;
+  --color-success-600: #16a34a;
+
+  /* Error — red */
+  --color-error-50: #fef2f2;
+  --color-error-600: #dc2626;
+
+  /* Neutral */
+  --color-border: #e2e8f0;
+  --color-text: #0f172a;
+  --color-text-muted: #64748b;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Shadows */
+  --shadow-subtle: 0 1px 3px rgba(0, 0, 0, 0.07);
+  --shadow-depth: 0 4px 12px rgba(0, 0, 0, 0.10);
+}
