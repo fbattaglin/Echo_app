@@ -21,7 +21,7 @@ from api.routes.ws import router as ws_router
 
 _FRONTEND_DIR = PROJECT_ROOT / "frontend"
 _APP_HTML = _FRONTEND_DIR / "app.html"
-_FAVICON = _FRONTEND_DIR / "public" / "logo_echo_64.png"
+_FAVICON = _FRONTEND_DIR / "public" / "echo_logo.png"
 
 
 @asynccontextmanager
