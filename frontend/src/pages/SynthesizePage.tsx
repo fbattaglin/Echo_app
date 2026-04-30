@@ -41,6 +41,7 @@ export function SynthesizePage() {
   const [language, setLanguage] = useState("en");
   const [speaker, setSpeaker] = useState("");
   const [speakerFile, setSpeakerFile] = useState<File | null>(null);
+  const [voicePrompt, setVoicePrompt] = useState("");
   const { loading, submitError, job, jobId, submit } = useFormJob();
   const { addToast } = useToast();
 
@@ -78,6 +79,8 @@ export function SynthesizePage() {
     fd.append("language", language);
     if (speakerFile) {
       fd.append("speaker_wav", speakerFile, speakerFile.name);
+    } else if (voicePrompt) {
+      fd.append("voice_prompt", voicePrompt);
     } else if (speaker) {
       fd.append("speaker", speaker);
     }
@@ -130,6 +133,8 @@ export function SynthesizePage() {
           onSpeakerChange={setSpeaker}
           speakerFile={speakerFile}
           onSpeakerFileChange={setSpeakerFile}
+          voicePrompt={voicePrompt}
+          onVoicePromptChange={setVoicePrompt}
         />
 
         {/* Submit */}

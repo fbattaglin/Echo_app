@@ -1,4 +1,5 @@
 # filepath: core/backends.py
+import soundfile as sf
 from typing import Protocol, runtime_checkable
 
 
@@ -12,15 +13,12 @@ class TTSBackend(Protocol):
         speaker_wav: str | None,
         language: str | None,
         output_path: str,
+        voice_prompt: str | None = None,
     ) -> None: ...
 
 
-class XTTSv2Backend:
-    """Strategy for tts_models/multilingual/multi-dataset/xtts_v2.
-
-    speaker_wav and speaker are mutually exclusive in the XTTS API.
-    When speaker_wav is provided, speaker is omitted entirely.
-    """
+class Qwen3TTSBackend:
+    """Strategy for Qwen3-TTS models."""
 
     def synthesize(
         self,
@@ -30,27 +28,38 @@ class XTTSv2Backend:
         speaker_wav: str | None,
         language: str | None,
         output_path: str,
+        voice_prompt: str | None = None,
     ) -> None:
-        if speaker_wav:
-            tts.tts_to_file(  # type: ignore[attr-defined]
+        if language and language.lower() == "auto":
+            language = None
+
+        if voice_prompt:
+            wavs, fs = tts.generate_voice_design( # type: ignore[attr-defined]
                 text=text,
-                speaker_wav=speaker_wav,
+                instruct=voice_prompt,
+                language=language
+            )
+        elif speaker_wav:
+            wavs, fs = tts.generate_voice_clone(  # type: ignore[attr-defined]
+                text=text,
                 language=language,
-                file_path=output_path,
+                ref_audio=speaker_wav,
+                x_vector_only_mode=True
             )
         else:
-            tts.tts_to_file(  # type: ignore[attr-defined]
+            wavs, fs = tts.generate_custom_voice( # type: ignore[attr-defined]
                 text=text,
-                speaker=speaker,
-                language=language,
-                file_path=output_path,
+                speaker=speaker if speaker else "default",
+                language=language
             )
+
+        sf.write(output_path, wavs[0], fs)
 
 
 class GenericBackend:
-    """Strategy for single-speaker non-XTTS models.
+    """Strategy for single-speaker models without multi-lingual support.
 
-    Drops speaker_wav and language — not supported by these models.
+    Drops speaker_wav, language, and voice_prompt — not supported by these models.
     """
 
     def synthesize(
@@ -61,9 +70,10 @@ class GenericBackend:
         speaker_wav: str | None,
         language: str | None,
         output_path: str,
+        voice_prompt: str | None = None,
     ) -> None:
         tts.tts_to_file(text=text, file_path=output_path)  # type: ignore[attr-defined]
 
 
 def get_backend(model_name: str) -> TTSBackend:
-    return XTTSv2Backend() if "xtts_v2" in model_name else GenericBackend()
+    return Qwen3TTSBackend() if "qwen" in model_name.lower() else GenericBackend()

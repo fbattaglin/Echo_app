@@ -1,66 +1,89 @@
 # filepath: tests/test_backends.py
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
 from core.backends import (
     GenericBackend,
     TTSBackend,
-    XTTSv2Backend,
+    Qwen3TTSBackend,
     get_backend,
 )
 
-
-def test_get_backend_returns_xtts_for_xtts_v2_model() -> None:
-    backend = get_backend("tts_models/multilingual/multi-dataset/xtts_v2")
-    assert isinstance(backend, XTTSv2Backend)
-
+def test_get_backend_returns_qwen_for_qwen_model() -> None:
+    backend = get_backend("Qwen/Qwen3-TTS-12Hz-0.6B")
+    assert isinstance(backend, Qwen3TTSBackend)
 
 def test_get_backend_returns_generic_for_other_model() -> None:
     backend = get_backend("tts_models/en/ljspeech/tacotron2-DDC")
     assert isinstance(backend, GenericBackend)
 
-
-def test_xtts_backend_protocol_conformance() -> None:
-    assert isinstance(XTTSv2Backend(), TTSBackend)
-
+def test_qwen_backend_protocol_conformance() -> None:
+    assert isinstance(Qwen3TTSBackend(), TTSBackend)
 
 def test_generic_backend_protocol_conformance() -> None:
     assert isinstance(GenericBackend(), TTSBackend)
 
-
-def test_xtts_with_speaker_wav_omits_speaker() -> None:
-    """When speaker_wav is provided, 'speaker' must not be passed to the TTS API."""
+@patch("soundfile.write")
+def test_qwen_with_voice_prompt(mock_sf_write) -> None:
     tts = MagicMock()
-    XTTSv2Backend().synthesize(
+    tts.generate_voice_design.return_value = ([b"wav_data"], 24000)
+    
+    Qwen3TTSBackend().synthesize(
+        tts,
+        text="Hello",
+        speaker=None,
+        speaker_wav=None,
+        language="en",
+        output_path="/tmp/out.wav",
+        voice_prompt="A happy voice",
+    )
+    tts.generate_voice_design.assert_called_once_with(
+        text="Hello",
+        instruct="A happy voice",
+        language="en"
+    )
+
+@patch("soundfile.write")
+def test_qwen_with_speaker_wav(mock_sf_write) -> None:
+    tts = MagicMock()
+    tts.generate_voice_clone.return_value = ([b"wav_data"], 24000)
+    
+    Qwen3TTSBackend().synthesize(
         tts,
         text="Hello",
         speaker="some_speaker",
         speaker_wav="/tmp/voice.wav",
         language="en",
         output_path="/tmp/out.wav",
+        voice_prompt=None,
     )
-    tts.tts_to_file.assert_called_once()
-    kwargs = tts.tts_to_file.call_args.kwargs
-    assert "speaker_wav" in kwargs
-    assert "speaker" not in kwargs
+    tts.generate_voice_clone.assert_called_once_with(
+        text="Hello",
+        language="en",
+        ref_audio="/tmp/voice.wav",
+        x_vector_only_mode=True
+    )
 
-
-def test_xtts_without_speaker_wav_uses_speaker() -> None:
-    """When speaker_wav is None, 'speaker' is passed and 'speaker_wav' is not."""
+@patch("soundfile.write")
+def test_qwen_custom_voice(mock_sf_write) -> None:
     tts = MagicMock()
-    XTTSv2Backend().synthesize(
+    tts.generate_custom_voice.return_value = ([b"wav_data"], 24000)
+    
+    Qwen3TTSBackend().synthesize(
         tts,
         text="Hello",
         speaker="Ana Florence",
         speaker_wav=None,
         language="es",
         output_path="/tmp/out.wav",
+        voice_prompt=None,
     )
-    kwargs = tts.tts_to_file.call_args.kwargs
-    assert "speaker" in kwargs
-    assert "speaker_wav" not in kwargs
-
+    tts.generate_custom_voice.assert_called_once_with(
+        text="Hello",
+        speaker="Ana Florence",
+        language="es"
+    )
 
 def test_generic_backend_ignores_speaker_wav_and_language() -> None:
     tts = MagicMock()
@@ -71,7 +94,9 @@ def test_generic_backend_ignores_speaker_wav_and_language() -> None:
         speaker_wav="/tmp/voice.wav",
         language="fr",
         output_path="/tmp/out.wav",
+        voice_prompt="ignored",
     )
     kwargs = tts.tts_to_file.call_args.kwargs
     assert "speaker_wav" not in kwargs
     assert "language" not in kwargs
+    assert "voice_prompt" not in kwargs

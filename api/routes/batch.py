@@ -51,12 +51,17 @@ async def batch(
     language: str = Form("en"),
     speaker: str | None = Form(None),
     speaker_wav: UploadFile | None = None,
+    voice_prompt: str | None = Form(None, max_length=200),
     row_indices: str | None = Form(None),
     core: EchoCore = Depends(get_core),
     store: JobStore = Depends(get_store),
     executor: ThreadPoolExecutor = Depends(get_executor),
 ) -> JobCreatedResponse:
     file_bytes = await file.read()
+
+    provided = sum(1 for x in (speaker, speaker_wav, voice_prompt) if x)
+    if provided > 1:
+        raise HTTPException(422, "Provide only one of: speaker, speaker_wav, or voice_prompt")
 
     speaker_wav_bytes: bytes | None = None
     speaker_wav_suffix: str | None = None
@@ -80,6 +85,7 @@ async def batch(
         speaker or None,
         speaker_wav_bytes,
         speaker_wav_suffix,
+        voice_prompt,
         row_indices or None,
         output_path,
     )

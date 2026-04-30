@@ -1,5 +1,5 @@
 # filepath: run_api.py
-import bootstrap  # noqa: F401 — MUST be first import
+
 
 import uvicorn
 

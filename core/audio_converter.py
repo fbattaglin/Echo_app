@@ -10,8 +10,9 @@ from pydub import AudioSegment
 class AudioConverter:
     @staticmethod
     def prepare_speaker_wav(file_bytes: bytes, original_suffix: str) -> str:
-        """Convert uploaded audio to 22050 Hz mono WAV required by XTTS.
+        """Convert uploaded audio to 24000 Hz mono WAV for Qwen3-TTS reference input.
 
+        Applies volume normalization to reduce sensitivity to background noise.
         Returns the path to a temporary WAV file. Caller is responsible for deletion.
         Use temp_speaker_wav() instead of calling this directly.
         """
@@ -29,7 +30,9 @@ class AudioConverter:
         finally:
             os.unlink(in_path)
 
-        audio = audio.set_frame_rate(22050).set_channels(1)
+        from pydub.effects import normalize
+        audio = normalize(audio)
+        audio = audio.set_frame_rate(24000).set_channels(1)
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_wav:
             out_path = tmp_wav.name

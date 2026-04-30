@@ -24,6 +24,7 @@ class BatchProcessor:
         lang: str,
         speaker: str | None,
         speaker_wav: str | None,
+        voice_prompt: str | None,
         on_progress: Callable[[int, int], None],
         row_indices: list[int] | None = None,
     ) -> bytes:
@@ -43,7 +44,7 @@ class BatchProcessor:
                         wav_path = os.path.join(tmp, "out.wav")
                         mp3_path = os.path.join(tmp, "out.mp3")
                         self._core.generate_audio(  # type: ignore[attr-defined]
-                            text, speaker, speaker_wav, lang, wav_path
+                            text, speaker, speaker_wav, lang, wav_path, voice_prompt
                         )
                         AudioConverter.to_mp3(wav_path, mp3_path)
                         zf.write(mp3_path, f"row_{idx:04d}.mp3")
@@ -60,6 +61,7 @@ class BatchProcessor:
         lang: str,
         speaker: str | None,
         speaker_wav: str | None,
+        voice_prompt: str | None,
         output_dir: str,
         on_progress: Callable[[int, int], None],
         row_indices: list[int] | None = None,
@@ -79,7 +81,7 @@ class BatchProcessor:
                     wav_path = os.path.join(tmp, "out.wav")
                     mp3_path = os.path.join(output_dir, f"row_{idx:04d}.mp3")
                     self._core.generate_audio(  # type: ignore[attr-defined]
-                        text, speaker, speaker_wav, lang, wav_path
+                        text, speaker, speaker_wav, lang, wav_path, voice_prompt
                     )
                     AudioConverter.to_mp3(wav_path, mp3_path)
             except Exception as exc:

@@ -7,10 +7,10 @@ dependencies = [
     "uvicorn[standard]>=0.29",
     "python-multipart>=0.0.9",
     "pydantic>=2.7",
-    "torch==2.4.1",
-    "torchaudio==2.4.1",
-    "TTS==0.22.0",
-    "transformers==4.44.2",
+    "torch>=2.5",
+    "torchaudio>=2.5",
+    "qwen-tts",
+    "transformers",
     "pydub>=0.25",
     "openpyxl>=3.1",
     "pandas>=2.2",
@@ -22,8 +22,8 @@ dependencies = [
 ]
 
 [tool.uv]
-# Force pandas 2.x — TTS 0.22.0 declares pandas<2 but only uses basic
-# DataFrame APIs that are 2.x-compatible in our inference path.
+# Force pandas 2.x — some transitive deps declare pandas<2 but we only use
+# basic DataFrame APIs that are 2.x-compatible in our inference path.
 override-dependencies = ["pandas>=2.2"]
 
 [build-system]

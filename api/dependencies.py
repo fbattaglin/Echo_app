@@ -18,5 +18,5 @@ def get_store() -> JobStore:
 
 @lru_cache(maxsize=1)
 def get_executor() -> ThreadPoolExecutor:
-    # max_workers=1: XTTS holds ~1.7 GB; concurrent inference causes OOM/CUDA corruption.
+    # max_workers=1: Qwen3-TTS holds the model in MPS/CUDA VRAM; concurrent inference causes OOM.
     return ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")

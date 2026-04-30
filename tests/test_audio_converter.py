@@ -7,11 +7,11 @@ import pytest
 from core.audio_converter import AudioConverter, temp_speaker_wav
 
 
-def test_prepare_speaker_wav_produces_22050hz_mono(silent_wav_bytes: bytes) -> None:
+def test_prepare_speaker_wav_produces_24000hz_mono(silent_wav_bytes: bytes) -> None:
     path = AudioConverter.prepare_speaker_wav(silent_wav_bytes, ".wav")
     try:
         with wave.open(path, "rb") as w:
-            assert w.getframerate() == 22050
+            assert w.getframerate() == 24000
             assert w.getnchannels() == 1
     finally:
         if os.path.exists(path):

@@ -29,7 +29,7 @@ export function BackendLoading() {
         </p>
         <p className="text-xs text-[var(--color-text-muted)] leading-relaxed transition-all duration-700">
           {isWarmup
-            ? "Loading the XTTS model — this may take a minute on the first run."
+            ? "Loading the TTS model — this may take a minute on the first run."
             : "Connecting to the backend…"}
         </p>
         {elapsed > 1 && (

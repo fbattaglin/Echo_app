@@ -13,7 +13,7 @@ def _make_core_mock(silent_wav_bytes: bytes) -> MagicMock:
     """Mock EchoCore.generate_audio to write a real WAV instead of calling TTS."""
     core = MagicMock()
 
-    def fake_generate(text, speaker, speaker_wav, lang, output_path):
+    def fake_generate(text, speaker, speaker_wav, lang, output_path, voice_prompt=None):
         import wave
 
         with wave.open(output_path, "wb") as w:
@@ -37,6 +37,7 @@ def test_zip_contains_non_empty_rows(silent_wav_bytes: bytes, sample_df: pd.Data
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         on_progress=lambda done, total: progress.append((done, total)),
     )
 
@@ -57,6 +58,7 @@ def test_empty_rows_skipped_silently(silent_wav_bytes: bytes, sample_df: pd.Data
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         on_progress=lambda *_: None,
     )
 
@@ -76,6 +78,7 @@ def test_on_progress_called_monotonically(silent_wav_bytes: bytes, sample_df: pd
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         on_progress=lambda done, total: progress.append(done),
     )
 
@@ -90,7 +93,7 @@ def test_per_row_error_does_not_abort_batch(silent_wav_bytes: bytes) -> None:
     call_count = 0
     core = MagicMock()
 
-    def failing_generate(text, speaker, speaker_wav, lang, output_path):
+    def failing_generate(text, speaker, speaker_wav, lang, output_path, voice_prompt=None):
         nonlocal call_count
         call_count += 1
         if text == "Row B":
@@ -112,6 +115,7 @@ def test_per_row_error_does_not_abort_batch(silent_wav_bytes: bytes) -> None:
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         on_progress=lambda *_: None,
     )
 
@@ -132,6 +136,7 @@ def test_row_indices_filters_correctly(silent_wav_bytes: bytes) -> None:
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         on_progress=lambda *_: None,
         row_indices=[0, 2, 4],
     )
@@ -155,6 +160,7 @@ def test_process_to_dir_writes_mp3_files(
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         output_dir=out_dir,
         on_progress=lambda *_: None,
     )
@@ -179,6 +185,7 @@ def test_process_to_dir_creates_output_directory(
         lang="en",
         speaker=None,
         speaker_wav=None,
+        voice_prompt=None,
         output_dir=out_dir,
         on_progress=lambda *_: None,
     )

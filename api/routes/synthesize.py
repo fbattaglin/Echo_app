@@ -14,8 +14,8 @@ from tts_core import EchoCore
 router = APIRouter()
 
 SUPPORTED_LANGUAGES = {
-    "en", "es", "fr", "de", "it", "pt", "pl", "tr",
-    "ru", "nl", "cs", "ar", "zh-cn", "hu", "ko", "ja",
+    "en", "es", "fr", "de", "it", "pt",
+    "ru", "zh-cn", "ko", "ja",
 }
 
 
@@ -25,6 +25,7 @@ async def synthesize(
     language: str = Form("en"),
     speaker: str | None = Form(None),
     speaker_wav: UploadFile | None = None,
+    voice_prompt: str | None = Form(None, max_length=200),
     core: EchoCore = Depends(get_core),
     store: JobStore = Depends(get_store),
     executor: ThreadPoolExecutor = Depends(get_executor),
@@ -33,6 +34,10 @@ async def synthesize(
         raise HTTPException(422, "Text exceeds 10,000 characters")
     if language not in SUPPORTED_LANGUAGES:
         raise HTTPException(422, f"Unsupported language: {language}")
+
+    provided = sum(1 for x in (speaker, speaker_wav, voice_prompt) if x)
+    if provided > 1:
+        raise HTTPException(422, "Provide only one of: speaker, speaker_wav, or voice_prompt")
 
     speaker_wav_bytes: bytes | None = None
     speaker_wav_suffix: str | None = None
@@ -54,6 +59,7 @@ async def synthesize(
         speaker or None,
         speaker_wav_bytes,
         speaker_wav_suffix,
+        voice_prompt,
         language,
         output_path,
     )

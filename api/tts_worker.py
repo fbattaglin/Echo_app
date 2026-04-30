@@ -19,14 +19,13 @@ def run_synthesize_job(
     speaker: str | None,
     speaker_wav_bytes: bytes | None,
     speaker_wav_suffix: str | None,
+    voice_prompt: str | None,
     language: str,
     output_path: str,
 ) -> None:
     """Synthesis worker — runs inside ThreadPoolExecutor(max_workers=1)."""
     try:
-        store.update_progress(
-            job_id, status=JobStatus.RUNNING, progress=0.05, message="Loading model..."
-        )
+        store.update_progress(job_id, status=JobStatus.RUNNING, progress=0.10, message="Loading model...")
         core.load_model()
 
         ctx = (
@@ -37,19 +36,14 @@ def run_synthesize_job(
 
         with ctx as wav_path:
             if wav_path:
-                store.update_progress(
-                    job_id, progress=0.10, message="Preparing speaker WAV..."
-                )
+                store.update_progress(job_id, progress=0.30, message="Preparing speaker WAV...")
 
-            store.update_progress(job_id, progress=0.15, message="Normalizing text...")
-            store.update_progress(job_id, progress=0.20, message="Synthesizing audio...")
+            store.update_progress(job_id, progress=0.50, message="Synthesizing audio...")
 
             wav_out = output_path.replace(".mp3", ".wav")
-            core.generate_audio(text, speaker, wav_path, language, wav_out)
+            core.generate_audio(text, speaker, wav_path, language, wav_out, voice_prompt=voice_prompt)
 
-            store.update_progress(
-                job_id, progress=0.90, message="Converting to MP3..."
-            )
+            store.update_progress(job_id, progress=0.90, message="Converting to MP3...")
             AudioConverter.to_mp3(wav_out, output_path)
             os.unlink(wav_out)
 
@@ -66,6 +60,10 @@ def run_synthesize_job(
             job_id, status=JobStatus.ERROR, error_message=str(exc)
         )
         raise
+    finally:
+        import torch
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
 
 
 def _parse_row_indices(spec: str | None, df_len: int) -> list[int] | None:
@@ -92,6 +90,7 @@ def run_batch_job(
     speaker: str | None,
     speaker_wav_bytes: bytes | None,
     speaker_wav_suffix: str | None,
+    voice_prompt: str | None,
     row_indices_spec: str | None,
     output_path: str,
 ) -> None:
@@ -138,6 +137,7 @@ def run_batch_job(
                 lang=language,
                 speaker=speaker,
                 speaker_wav=wav_path,
+                voice_prompt=voice_prompt,
                 on_progress=on_progress,
                 row_indices=row_indices,
             )
@@ -158,3 +158,7 @@ def run_batch_job(
             job_id, status=JobStatus.ERROR, error_message=str(exc)
         )
         raise
+    finally:
+        import torch
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()

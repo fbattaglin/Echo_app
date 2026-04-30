@@ -1,5 +1,5 @@
 # filepath: tts_core.py
-import bootstrap  # noqa: F401 — MUST be first import
+
 import warnings
 
 import torch
@@ -9,10 +9,16 @@ from core.text_extractor import TextExtractor
 
 
 class EchoCore:
-    MODEL_NAME = "tts_models/multilingual/multi-dataset/xtts_v2"
+    MODEL_NAME = "Qwen/Qwen3-TTS-12Hz-0.6B"
 
     def __init__(self) -> None:
-        self.device: str = "cuda" if torch.cuda.is_available() else "cpu"
+        if torch.backends.mps.is_available():
+            self.device = "mps"
+        elif torch.cuda.is_available():
+            self.device = "cuda"
+        else:
+            self.device = "cpu"
+            
         self.tts: object | None = None
         self._speakers: list[str] | None = None
         self._model_name: str | None = None
@@ -21,9 +27,15 @@ class EchoCore:
         name = model_name or self.MODEL_NAME
         if self.tts is not None and name == self._model_name:
             return
-        from TTS.api import TTS  # lazy — avoids import-time model download
+            
+        from qwen_tts import Qwen3TTSModel
+        
+        self.tts = Qwen3TTSModel.from_pretrained(name)
+        
+        if hasattr(self.tts, "model"):
+            self.tts.model.to(self.device)
+            self.tts.device = torch.device(self.device)
 
-        self.tts = TTS(name).to(self.device)
         self._model_name = name
         self._speakers = None  # invalidate cache on model swap
 
@@ -32,22 +44,11 @@ class EchoCore:
             return self._speakers
 
         tts = self.tts
-        # XTTS exposes speakers through several possible attribute paths
-        for attr_chain in (
-            "speakers",
-            "synthesizer.tts_model.speaker_manager.speakers",
-            "synthesizer.tts_model.speaker_manager.speaker_names",
-            "speaker_manager.speakers",
-        ):
-            try:
-                val: object = tts
-                for part in attr_chain.split("."):
-                    val = getattr(val, part)
-                if val:
-                    self._speakers = list(val) if not isinstance(val, list) else val
-                    return self._speakers
-            except AttributeError:
-                continue
+        if hasattr(tts, "model") and hasattr(tts.model, "get_supported_speakers"):
+            supported = tts.model.get_supported_speakers()
+            if supported is not None:
+                self._speakers = list(supported)
+                return self._speakers
 
         self._speakers = []
         return self._speakers
@@ -59,6 +60,7 @@ class EchoCore:
         speaker_wav: str | None,
         language: str | None,
         output_path: str,
+        voice_prompt: str | None = None,
     ) -> None:
         self.load_model()
 
@@ -71,11 +73,8 @@ class EchoCore:
         if speakers:
             if not speaker and not speaker_wav:
                 speaker = speakers[0]
-        else:
-            # Single-speaker model — must not pass speaker arg
-            speaker = None
 
         assert self._model_name is not None
         get_backend(self._model_name).synthesize(
-            self.tts, text, speaker, speaker_wav, language, output_path
+            self.tts, text, speaker, speaker_wav, language, output_path, voice_prompt
         )

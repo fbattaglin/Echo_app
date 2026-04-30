@@ -43,6 +43,7 @@ export function BatchPage() {
   const [language, setLanguage] = useState("en");
   const [speaker, setSpeaker] = useState("");
   const [speakerFile, setSpeakerFile] = useState<File | null>(null);
+  const [voicePrompt, setVoicePrompt] = useState("");
   const [rowMode, setRowMode] = useState<"all" | "manual">("all");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [rangeSpec, setRangeSpec] = useState("");
@@ -109,6 +110,7 @@ export function BatchPage() {
     fd.append("column", column);
     fd.append("language", language);
     if (speakerFile) fd.append("speaker_wav", speakerFile, speakerFile.name);
+    else if (voicePrompt) fd.append("voice_prompt", voicePrompt);
     else if (speaker) fd.append("speaker", speaker);
     if (rowIndices) fd.append("row_indices", rowIndices);
 
@@ -316,6 +318,8 @@ export function BatchPage() {
           onSpeakerChange={setSpeaker}
           speakerFile={speakerFile}
           onSpeakerFileChange={setSpeakerFile}
+          voicePrompt={voicePrompt}
+          onVoicePromptChange={setVoicePrompt}
         />
 
         {/* ── Submit ──────────────────────────────────────────────────────── */}

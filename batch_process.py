@@ -1,5 +1,5 @@
 # filepath: batch_process.py
-import bootstrap  # noqa: F401 — MUST be first import
+
 
 import argparse
 import sys

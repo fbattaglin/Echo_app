@@ -1,5 +1,5 @@
 # filepath: echo.py
-import bootstrap  # noqa: F401 — MUST be first import
+
 
 import streamlit as st
 
