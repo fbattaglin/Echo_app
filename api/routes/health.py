@@ -13,5 +13,5 @@ async def health(core: EchoCore = Depends(get_core)) -> dict:
     return {
         "status": "ok",
         "model_loaded": core.tts is not None,
-        "model_name": core._model_name,
+        "model_name": core._active_model_name,
     }

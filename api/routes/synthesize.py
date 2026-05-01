@@ -2,10 +2,10 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, BackgroundTasks
 
 from api import JOBS_ROOT
-from api.dependencies import get_core, get_executor, get_store
+from api.dependencies import get_core, get_tts_executor, get_io_executor, get_store
 from api.job_store import JobStore
 from api.schemas import JobCreatedResponse, JobStatus, JobType
 from api.tts_worker import run_synthesize_job
@@ -28,7 +28,9 @@ async def synthesize(
     voice_prompt: str | None = Form(None, max_length=200),
     core: EchoCore = Depends(get_core),
     store: JobStore = Depends(get_store),
-    executor: ThreadPoolExecutor = Depends(get_executor),
+    tts_executor: ThreadPoolExecutor = Depends(get_tts_executor),
+    io_executor: ThreadPoolExecutor = Depends(get_io_executor),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
 ) -> JobCreatedResponse:
     if len(text) > 10_000:
         raise HTTPException(422, "Text exceeds 10,000 characters")
@@ -50,7 +52,7 @@ async def synthesize(
     output_path = str(JOBS_ROOT / f"{job_id}.mp3")
     store.create_job(job_id, JobType.SYNTHESIZE)
 
-    executor.submit(
+    background_tasks.add_task(
         run_synthesize_job,
         core,
         store,
@@ -62,6 +64,8 @@ async def synthesize(
         voice_prompt,
         language,
         output_path,
+        tts_executor,
+        io_executor,
     )
 
     return JobCreatedResponse(job_id=job_id, status=JobStatus.PENDING)

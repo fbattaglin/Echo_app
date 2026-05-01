@@ -4,10 +4,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, BackgroundTasks
 
 from api import JOBS_ROOT
-from api.dependencies import get_core, get_executor, get_store
+from api.dependencies import get_core, get_tts_executor, get_io_executor, get_store
 from api.job_store import JobStore
 from api.schemas import (
     BatchPreviewResponse,
@@ -55,7 +55,9 @@ async def batch(
     row_indices: str | None = Form(None),
     core: EchoCore = Depends(get_core),
     store: JobStore = Depends(get_store),
-    executor: ThreadPoolExecutor = Depends(get_executor),
+    tts_executor: ThreadPoolExecutor = Depends(get_tts_executor),
+    io_executor: ThreadPoolExecutor = Depends(get_io_executor),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
 ) -> JobCreatedResponse:
     file_bytes = await file.read()
 
@@ -74,7 +76,7 @@ async def batch(
     output_path = str(JOBS_ROOT / f"{job_id}.zip")
     store.create_job(job_id, JobType.BATCH)
 
-    executor.submit(
+    background_tasks.add_task(
         run_batch_job,
         core,
         store,
@@ -88,6 +90,8 @@ async def batch(
         voice_prompt,
         row_indices or None,
         output_path,
+        tts_executor,
+        io_executor,
     )
 
     return JobCreatedResponse(job_id=job_id, status=JobStatus.PENDING)

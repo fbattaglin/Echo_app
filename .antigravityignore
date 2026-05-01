@@ -1,0 +1,37 @@
+# Python runtime & build artifacts
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend deps & build
+node_modules/
+frontend/dist/
+frontend/.next/
+coverage/
+
+# Claude Code internals — worktrees contain a full duplicate of the repo
+# (including their own .venv and node_modules), bloating the index ~3×
+.claude/
+
+# Git internal objects
+.git/
+
+# Job output files (binary audio, ZIPs)
+jobs/
+*.mp3
+*.wav
+*.zip
+
+# Misc
+*.log
+*.tmp
+.DS_Store

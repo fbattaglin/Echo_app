@@ -30,8 +30,15 @@ class Qwen3TTSBackend:
         output_path: str,
         voice_prompt: str | None = None,
     ) -> None:
-        if language and language.lower() == "auto":
-            language = None
+        if language:
+            lang_map = {
+                "en": "english", "zh": "chinese", "ja": "japanese", 
+                "ko": "korean", "de": "german", "fr": "french", 
+                "ru": "russian", "it": "italian", "es": "spanish", 
+                "pt": "portuguese", "auto": "auto"
+            }
+            mapped = lang_map.get(language.lower(), language.lower())
+            language = None if mapped == "auto" else mapped
 
         if voice_prompt:
             wavs, fs = tts.generate_voice_design( # type: ignore[attr-defined]

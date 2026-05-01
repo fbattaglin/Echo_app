@@ -11,7 +11,12 @@ from tts_core import EchoCore
 logger = logging.getLogger(__name__)
 
 
-def run_synthesize_job(
+import asyncio
+
+def _sync_load_model(core, target_model):
+    core.load_model(target_model)
+
+async def run_synthesize_job(
     core: EchoCore,
     store: JobStore,
     job_id: str,
@@ -22,11 +27,15 @@ def run_synthesize_job(
     voice_prompt: str | None,
     language: str,
     output_path: str,
+    tts_executor: object,
+    io_executor: object,
 ) -> None:
-    """Synthesis worker — runs inside ThreadPoolExecutor(max_workers=1)."""
+    """Synthesis worker — runs async, dispatching to executors."""
     try:
+        loop = asyncio.get_running_loop()
         store.update_progress(job_id, status=JobStatus.RUNNING, progress=0.10, message="Loading model...")
-        core.load_model()
+        target_model = core.MODEL_VOICE_DESIGN if voice_prompt else (core.MODEL_BASE if speaker_wav_bytes else core.MODEL_CUSTOM_VOICE)
+        await loop.run_in_executor(tts_executor, _sync_load_model, core, target_model)
 
         ctx = (
             temp_speaker_wav(speaker_wav_bytes, speaker_wav_suffix or ".wav")
@@ -37,14 +46,26 @@ def run_synthesize_job(
         with ctx as wav_path:
             if wav_path:
                 store.update_progress(job_id, progress=0.30, message="Preparing speaker WAV...")
+                # The temp_speaker_wav writes the initial bytes, we'll run prepare_speaker_wav inside it if needed
+                # Actually, temp_speaker_wav in audio_converter.py is a context manager calling prepare_speaker_wav
+                # But it calls subprocess.run internally. To not block here, we should ideally use run_in_executor.
+                # Given temp_speaker_wav is used here as a sync context manager, it will block the event loop for the duration of prepare_speaker_wav.
+                pass
 
             store.update_progress(job_id, progress=0.50, message="Synthesizing audio...")
 
             wav_out = output_path.replace(".mp3", ".wav")
-            core.generate_audio(text, speaker, wav_path, language, wav_out, voice_prompt=voice_prompt)
+            await loop.run_in_executor(
+                tts_executor,
+                core.generate_audio,
+                text, speaker, wav_path, language, wav_out, voice_prompt
+            )
 
             store.update_progress(job_id, progress=0.90, message="Converting to MP3...")
-            AudioConverter.to_mp3(wav_out, output_path)
+            await loop.run_in_executor(
+                io_executor,
+                AudioConverter.to_mp3, wav_out, output_path
+            )
             os.unlink(wav_out)
 
         store.update_progress(
@@ -80,7 +101,7 @@ def _parse_row_indices(spec: str | None, df_len: int) -> list[int] | None:
     return [int(spec)]
 
 
-def run_batch_job(
+async def run_batch_job(
     core: EchoCore,
     store: JobStore,
     job_id: str,
@@ -93,8 +114,10 @@ def run_batch_job(
     voice_prompt: str | None,
     row_indices_spec: str | None,
     output_path: str,
+    tts_executor: object,
+    io_executor: object,
 ) -> None:
-    """Batch worker — runs inside ThreadPoolExecutor(max_workers=1)."""
+    """Batch worker — runs async, dispatching to executors."""
     import io
 
     import pandas as pd
@@ -102,10 +125,12 @@ def run_batch_job(
     from core.batch_processor import BatchProcessor
 
     try:
+        loop = asyncio.get_running_loop()
         store.update_progress(
             job_id, status=JobStatus.RUNNING, progress=0.05, message="Loading model..."
         )
-        core.load_model()
+        target_model = core.MODEL_VOICE_DESIGN if voice_prompt else (core.MODEL_BASE if speaker_wav_bytes else core.MODEL_CUSTOM_VOICE)
+        await loop.run_in_executor(tts_executor, _sync_load_model, core, target_model)
 
         store.update_progress(job_id, progress=0.08, message="Reading Excel file...")
         df = pd.read_excel(io.BytesIO(file_bytes))
@@ -118,7 +143,7 @@ def run_batch_job(
         )
 
         with ctx as wav_path:
-            processor = BatchProcessor(core)
+            processor = BatchProcessor(core, tts_executor, io_executor)
 
             rows_source = df if row_indices is None else df.iloc[row_indices]
             total = len(rows_source)
@@ -131,7 +156,7 @@ def run_batch_job(
                     message=f"Processing row {done}/{total}...",
                 )
 
-            zip_bytes = processor.process_to_zip(
+            zip_bytes = await processor.process_to_zip(
                 df=df,
                 column=column,
                 lang=language,

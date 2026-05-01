@@ -9,7 +9,9 @@ from core.text_extractor import TextExtractor
 
 
 class EchoCore:
-    MODEL_NAME = "Qwen/Qwen3-TTS-12Hz-0.6B"
+    MODEL_CUSTOM_VOICE = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
+    MODEL_BASE = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+    MODEL_VOICE_DESIGN = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 
     def __init__(self) -> None:
         if torch.backends.mps.is_available():
@@ -19,25 +21,42 @@ class EchoCore:
         else:
             self.device = "cpu"
             
-        self.tts: object | None = None
+        self._loaded_models: dict[str, object] = {}
         self._speakers: list[str] | None = None
-        self._model_name: str | None = None
+        self._active_model_name: str | None = None
+
+    @property
+    def tts(self) -> object | None:
+        if not self._active_model_name:
+            return None
+        return self._loaded_models.get(self._active_model_name)
 
     def load_model(self, model_name: str | None = None) -> None:
-        name = model_name or self.MODEL_NAME
-        if self.tts is not None and name == self._model_name:
+        name = model_name or self.MODEL_CUSTOM_VOICE
+        if name in self._loaded_models:
+            self._active_model_name = name
             return
             
         from qwen_tts import Qwen3TTSModel
         
-        self.tts = Qwen3TTSModel.from_pretrained(name)
+        dtype = torch.float16 if self.device in ("cuda", "mps") else torch.float32
         
-        if hasattr(self.tts, "model"):
-            self.tts.model.to(self.device)
-            self.tts.device = torch.device(self.device)
+        try:
+            tts = Qwen3TTSModel.from_pretrained(name, torch_dtype=dtype)
+        except Exception:
+            # Fallback for older hardware or CPU
+            tts = Qwen3TTSModel.from_pretrained(name)
+        
+        if hasattr(tts, "model"):
+            tts.model.to(self.device)
+            tts.device = torch.device(self.device)
 
-        self._model_name = name
-        self._speakers = None  # invalidate cache on model swap
+        self._loaded_models[name] = tts
+        self._active_model_name = name
+        
+        # Invalidate cache if CustomVoice is loaded
+        if name == self.MODEL_CUSTOM_VOICE:
+            self._speakers = None
 
     def get_speakers(self) -> list[str]:
         if self._speakers is not None:
@@ -62,7 +81,14 @@ class EchoCore:
         output_path: str,
         voice_prompt: str | None = None,
     ) -> None:
-        self.load_model()
+        if voice_prompt:
+            target_model = self.MODEL_VOICE_DESIGN
+        elif speaker_wav:
+            target_model = self.MODEL_BASE
+        else:
+            target_model = self.MODEL_CUSTOM_VOICE
+
+        self.load_model(target_model)
 
         text = TextExtractor.normalize(text)
         if len(text) > 10_000:
@@ -74,7 +100,7 @@ class EchoCore:
             if not speaker and not speaker_wav:
                 speaker = speakers[0]
 
-        assert self._model_name is not None
-        get_backend(self._model_name).synthesize(
+        assert self._active_model_name is not None
+        get_backend(self._active_model_name).synthesize(
             self.tts, text, speaker, speaker_wav, language, output_path, voice_prompt
         )

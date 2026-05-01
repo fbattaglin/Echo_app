@@ -1,5 +1,6 @@
 # filepath: api/routes/ws.py
 import asyncio
+import os
 import re
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
@@ -30,27 +31,30 @@ async def ws_job(
 
     await ws.accept()
 
-    # Subscribe BEFORE reading current state — prevents events being lost
-    # between the state read and the subscription.
+    # Subscribe BEFORE reading state — prevents missing events between read and subscribe.
     q = store.subscribe(job_id)
     try:
         record = store.get(job_id)
-        if record is not None and record.status in _TERMINAL:
-            # Job already finished — emit final state and close
-            msg = WsProgressMessage(
+        if record is not None:
+            # Always emit the current snapshot so the client syncs immediately,
+            # regardless of whether the job is pending, running, or finished.
+            # Without this, progress updates fired before the WS handshake are
+            # lost and the client shows nothing until the next queued update.
+            snapshot = WsProgressMessage(
                 job_id=job_id,
                 status=record.status,
                 progress=record.progress,
                 message=record.message,
                 output_filename=(
-                    __import__("os").path.basename(record.output_file)
+                    os.path.basename(record.output_file)
                     if record.output_file
                     else None
                 ),
                 error_message=record.error_message,
             )
-            await ws.send_text(msg.model_dump_json())
-            return
+            await ws.send_text(snapshot.model_dump_json())
+            if record.status in _TERMINAL:
+                return  # Already finished — nothing more to stream
 
         # Stream progress until terminal status or disconnect
         while True:
@@ -63,7 +67,10 @@ async def ws_job(
                     break
             except asyncio.TimeoutError:
                 # Keepalive ping — frontend filters {"type":"ping"}
-                await ws.send_text('{"type":"ping"}')
+                try:
+                    await ws.send_text('{"type":"ping"}')
+                except WebSocketDisconnect:
+                    break
             except WebSocketDisconnect:
                 break
 

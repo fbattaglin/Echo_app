@@ -1,11 +1,8 @@
-# filepath: core/audio_converter.py
 import os
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from typing import Generator
-
-from pydub import AudioSegment
-
 
 class AudioConverter:
     @staticmethod
@@ -25,27 +22,40 @@ class AudioConverter:
             tmp_in.write(file_bytes)
             in_path = tmp_in.name
 
-        try:
-            audio = AudioSegment.from_file(in_path)
-        finally:
-            os.unlink(in_path)
-
-        from pydub.effects import normalize
-        audio = normalize(audio)
-        audio = audio.set_frame_rate(24000).set_channels(1)
-
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_wav:
             out_path = tmp_wav.name
 
-        audio.export(out_path, format="wav")
+        try:
+            # -af "loudnorm" normalizes volume. -ar 24000 is sample rate. -ac 1 is mono.
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", in_path, 
+                    "-af", "loudnorm", 
+                    "-ar", "24000", "-ac", "1", 
+                    out_path
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            os.unlink(in_path)
+
         return out_path
 
     @staticmethod
     def to_mp3(wav_path: str, mp3_path: str) -> None:
         """Convert WAV to 44100 Hz 128 kbps MP3 for browser WebAudio compatibility."""
-        audio = AudioSegment.from_wav(wav_path)
-        audio = audio.set_frame_rate(44100)
-        audio.export(mp3_path, format="mp3", bitrate="128k")
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", wav_path, 
+                "-ar", "44100", "-b:a", "128k", 
+                mp3_path
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 
 @contextmanager

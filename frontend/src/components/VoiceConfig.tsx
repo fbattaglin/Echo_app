@@ -48,7 +48,7 @@ export function VoiceConfig({
   voicePrompt,
   onVoicePromptChange,
 }: Props) {
-  const { data: speakers = [], isLoading } = useSpeakers();
+  const { data: speakers = [], isLoading, isError, error } = useSpeakers();
   const { addToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -114,6 +114,19 @@ export function VoiceConfig({
             <p className="font-semibold">Warming up AI engine…</p>
             <p className="opacity-75 leading-relaxed">
               Loading the TTS model — this may take a minute on the first run.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Error notice */}
+      {isError && (
+        <div className="animate-slide-up flex items-start gap-3 px-3 py-3 rounded-lg
+                        bg-error-50 border border-error-100 text-xs text-error-600">
+          <div className="space-y-0.5">
+            <p className="font-semibold">Engine failed to load</p>
+            <p className="opacity-75 leading-relaxed">
+              {error instanceof Error ? error.message : "Could not connect to the backend or download the model. Check the server logs."}
             </p>
           </div>
         </div>

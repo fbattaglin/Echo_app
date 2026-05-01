@@ -7,7 +7,11 @@ export function useSpeakers() {
     queryKey: ["speakers"],
     queryFn: fetchSpeakers,
     staleTime: Infinity,   // speakers list never goes stale during a session
-    retry: 8,
-    retryDelay: 15_000,    // Qwen3-TTS cold-load may take 30-60s; backend retries up to 2 min
+    retry: (failureCount, error) => {
+      // Don't retry if the backend explicitly failed to load the model (e.g. 401/500)
+      if (error instanceof Error && error.message.includes("500")) return false;
+      return failureCount < 3;
+    },
+    retryDelay: 5000,
   });
 }

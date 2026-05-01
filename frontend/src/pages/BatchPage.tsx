@@ -53,7 +53,9 @@ export function BatchPage() {
   const { loading, submitError, job, jobId, submit } = useFormJob();
   const { addToast } = useToast();
 
-  const busy = loading || (job.status !== null && !job.done);
+  // Use jobId (not job.status) so the button stays disabled in the window between
+  // HTTP response (jobId set) and the first WebSocket message arriving (status still null).
+  const busy = loading || (jobId !== null && !job.done);
 
   // Surface errors as toasts rather than inline text
   useEffect(() => {

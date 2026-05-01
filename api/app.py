@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import JOBS_ROOT, PROJECT_ROOT
-from api.dependencies import get_executor, get_store
+from api.dependencies import get_io_executor, get_store, get_tts_executor
 from api.routes.batch import router as batch_router
 from api.routes.health import router as health_router
 from api.routes.jobs import router as jobs_router
@@ -36,7 +36,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Shutdown — drain the TTS thread gracefully, never interrupt mid-synthesis
     await store.stop_cleanup_task()
-    get_executor().shutdown(wait=True, cancel_futures=False)
+    get_tts_executor().shutdown(wait=True, cancel_futures=False)
+    get_io_executor().shutdown(wait=True, cancel_futures=False)
 
 
 def create_app() -> FastAPI:

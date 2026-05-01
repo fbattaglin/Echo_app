@@ -14,10 +14,12 @@ logger = logging.getLogger(__name__)
 
 
 class BatchProcessor:
-    def __init__(self, core: object) -> None:
+    def __init__(self, core: object, tts_executor=None, io_executor=None) -> None:
         self._core = core
+        self._tts = tts_executor
+        self._io = io_executor
 
-    def process_to_zip(
+    async def process_to_zip(
         self,
         df: pd.DataFrame,
         column: str,
@@ -40,13 +42,22 @@ class BatchProcessor:
                     on_progress(done, total)
                     continue
                 try:
+                    import asyncio
+                    loop = asyncio.get_running_loop()
                     with tempfile.TemporaryDirectory() as tmp:
                         wav_path = os.path.join(tmp, "out.wav")
                         mp3_path = os.path.join(tmp, "out.mp3")
-                        self._core.generate_audio(  # type: ignore[attr-defined]
+                        
+                        await loop.run_in_executor(
+                            self._tts,
+                            self._core.generate_audio,  # type: ignore[attr-defined]
                             text, speaker, speaker_wav, lang, wav_path, voice_prompt
                         )
-                        AudioConverter.to_mp3(wav_path, mp3_path)
+                        
+                        await loop.run_in_executor(
+                            self._io,
+                            AudioConverter.to_mp3, wav_path, mp3_path
+                        )
                         zf.write(mp3_path, f"row_{idx:04d}.mp3")
                 except Exception as exc:
                     logger.exception("Batch row %s failed: %s", idx, exc)
@@ -54,7 +65,7 @@ class BatchProcessor:
 
         return buf.getvalue()
 
-    def process_to_dir(
+    async def process_to_dir(
         self,
         df: pd.DataFrame,
         column: str,
@@ -77,13 +88,22 @@ class BatchProcessor:
                 on_progress(done, total)
                 continue
             try:
+                import asyncio
+                loop = asyncio.get_running_loop()
                 with tempfile.TemporaryDirectory() as tmp:
                     wav_path = os.path.join(tmp, "out.wav")
                     mp3_path = os.path.join(output_dir, f"row_{idx:04d}.mp3")
-                    self._core.generate_audio(  # type: ignore[attr-defined]
+                    
+                    await loop.run_in_executor(
+                        self._tts,
+                        self._core.generate_audio,  # type: ignore[attr-defined]
                         text, speaker, speaker_wav, lang, wav_path, voice_prompt
                     )
-                    AudioConverter.to_mp3(wav_path, mp3_path)
+                    
+                    await loop.run_in_executor(
+                        self._io,
+                        AudioConverter.to_mp3, wav_path, mp3_path
+                    )
             except Exception as exc:
                 logger.exception("Batch row %s failed: %s", idx, exc)
             on_progress(done, total)
