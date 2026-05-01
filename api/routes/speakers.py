@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Depends
 
-from api.dependencies import get_core, get_executor
+from api.dependencies import get_core, get_tts_executor
 from tts_core import EchoCore
 
 router = APIRouter()
@@ -13,7 +13,7 @@ router = APIRouter()
 @router.get("/speakers")
 async def speakers(
     core: EchoCore = Depends(get_core),
-    executor: ThreadPoolExecutor = Depends(get_executor),
+    executor: ThreadPoolExecutor = Depends(get_tts_executor),
 ) -> list[str]:
     if core.tts is None:
         # Cold load — dispatch to the TTS executor (~30-60s on first call).

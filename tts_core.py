@@ -42,7 +42,7 @@ class EchoCore:
         dtype = torch.float16 if self.device in ("cuda", "mps") else torch.float32
         
         try:
-            tts = Qwen3TTSModel.from_pretrained(name, torch_dtype=dtype)
+            tts = Qwen3TTSModel.from_pretrained(name, dtype=dtype)
         except Exception:
             # Fallback for older hardware or CPU
             tts = Qwen3TTSModel.from_pretrained(name)
