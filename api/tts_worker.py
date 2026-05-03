@@ -13,8 +13,11 @@ logger = logging.getLogger(__name__)
 
 import asyncio
 
-def _sync_load_model(core, target_model):
+def _sync_load_model(core: EchoCore, target_model: str) -> bool:
+    """Load model synchronously. Returns True if weights were already cached."""
+    cached = core._is_model_cached(target_model) or target_model in core._loaded_models
     core.load_model(target_model)
+    return cached
 
 async def run_synthesize_job(
     core: EchoCore,
@@ -33,8 +36,21 @@ async def run_synthesize_job(
     """Synthesis worker — runs async, dispatching to executors."""
     try:
         loop = asyncio.get_running_loop()
-        store.update_progress(job_id, status=JobStatus.RUNNING, progress=0.10, message="Loading model...")
         target_model = core.MODEL_VOICE_DESIGN if voice_prompt else (core.MODEL_BASE if speaker_wav_bytes else core.MODEL_CUSTOM_VOICE)
+
+        # Detect if this will be a download or a fast cache hit
+        needs_download = target_model not in core._loaded_models and not core._is_model_cached(target_model)
+        if needs_download:
+            store.update_progress(
+                job_id, status=JobStatus.RUNNING, progress=0.05,
+                message="Downloading AI model (first run, may take a few minutes)…",
+            )
+        else:
+            store.update_progress(
+                job_id, status=JobStatus.RUNNING, progress=0.10,
+                message="Loading model…",
+            )
+
         await loop.run_in_executor(tts_executor, _sync_load_model, core, target_model)
 
         ctx = (
@@ -81,11 +97,6 @@ async def run_synthesize_job(
             job_id, status=JobStatus.ERROR, error_message=str(exc)
         )
         raise
-    finally:
-        import torch
-        if torch.backends.mps.is_available():
-            torch.mps.empty_cache()
-
 
 def _parse_row_indices(spec: str | None, df_len: int) -> list[int] | None:
     if spec is None:
@@ -126,10 +137,19 @@ async def run_batch_job(
 
     try:
         loop = asyncio.get_running_loop()
-        store.update_progress(
-            job_id, status=JobStatus.RUNNING, progress=0.05, message="Loading model..."
-        )
         target_model = core.MODEL_VOICE_DESIGN if voice_prompt else (core.MODEL_BASE if speaker_wav_bytes else core.MODEL_CUSTOM_VOICE)
+
+        needs_download = target_model not in core._loaded_models and not core._is_model_cached(target_model)
+        if needs_download:
+            store.update_progress(
+                job_id, status=JobStatus.RUNNING, progress=0.03,
+                message="Downloading AI model (first run, may take a few minutes)…",
+            )
+        else:
+            store.update_progress(
+                job_id, status=JobStatus.RUNNING, progress=0.05,
+                message="Loading model…",
+            )
         await loop.run_in_executor(tts_executor, _sync_load_model, core, target_model)
 
         store.update_progress(job_id, progress=0.08, message="Reading Excel file...")
@@ -183,7 +203,3 @@ async def run_batch_job(
             job_id, status=JobStatus.ERROR, error_message=str(exc)
         )
         raise
-    finally:
-        import torch
-        if torch.backends.mps.is_available():
-            torch.mps.empty_cache()

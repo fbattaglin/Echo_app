@@ -1,5 +1,5 @@
 // filepath: frontend/src/hooks/useFormJob.ts
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { type JobCreatedResponse } from "../api/client";
 import { useJob, type JobState } from "./useJob";
 
@@ -16,28 +16,39 @@ export function useFormJob(): FormJobState {
   const [jobId, setJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const job = useJob(jobId);
 
-  const submit = async (handler: () => Promise<JobCreatedResponse>) => {
-    setLoading(true);
-    setSubmitError(null);
-    setJobId(null);
-    try {
-      const response = await handler();
-      setJobId(response.job_id);
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const submit = useCallback(
+    async (handler: () => Promise<JobCreatedResponse>) => {
+      // Guard: reject concurrent submissions. This prevents the race condition
+      // where a double-click tears down the active WebSocket connection.
+      if (submittingRef.current) return;
+      submittingRef.current = true;
 
-  const reset = () => {
+      setLoading(true);
+      setSubmitError(null);
+      // Do NOT null jobId here — that would destroy the active WS connection.
+      // The new jobId atomically replaces the old one after the POST succeeds.
+      try {
+        const response = await handler();
+        setJobId(response.job_id);
+      } catch (err) {
+        setSubmitError(err instanceof Error ? err.message : "Unknown error");
+      } finally {
+        setLoading(false);
+        submittingRef.current = false;
+      }
+    },
+    [],
+  );
+
+  const reset = useCallback(() => {
     setJobId(null);
     setLoading(false);
     setSubmitError(null);
-  };
+  }, []);
 
   return { jobId, loading, submitError, job, submit, reset };
 }

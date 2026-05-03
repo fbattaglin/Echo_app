@@ -1,11 +1,16 @@
 # filepath: tts_core.py
 
+import logging
+import time
 import warnings
 
 import torch
+from huggingface_hub import scan_cache_dir
 
 from core.backends import get_backend
 from core.text_extractor import TextExtractor
+
+logger = logging.getLogger(__name__)
 
 
 class EchoCore:
@@ -14,13 +19,17 @@ class EchoCore:
     MODEL_VOICE_DESIGN = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 
     def __init__(self) -> None:
-        if torch.backends.mps.is_available():
-            self.device = "mps"
-        elif torch.cuda.is_available():
+        if torch.cuda.is_available():
             self.device = "cuda"
         else:
+            # MPS (Apple Silicon) is technically available but Qwen3-TTS runs
+            # ~40x slower on MPS than CPU due to missing optimized kernels for
+            # rotary embeddings and the sub-talker code predictor's sequential
+            # generation loop. CPU with float32 yields ~0.03s/token vs ~1.2s/token on MPS.
             self.device = "cpu"
-            
+
+        logger.info("EchoCore initialized — device=%s", self.device)
+
         self._loaded_models: dict[str, object] = {}
         self._speakers: list[str] | None = None
         self._active_model_name: str | None = None
@@ -31,29 +40,63 @@ class EchoCore:
             return None
         return self._loaded_models.get(self._active_model_name)
 
+    def _is_model_cached(self, repo_id: str) -> bool:
+        """Check if HuggingFace has the model weights on disk already."""
+        try:
+            cache_info = scan_cache_dir()
+            for repo in cache_info.repos:
+                if repo.repo_id == repo_id:
+                    return True
+        except Exception:
+            pass
+        return False
+
     def load_model(self, model_name: str | None = None) -> None:
         name = model_name or self.MODEL_CUSTOM_VOICE
         if name in self._loaded_models:
             self._active_model_name = name
+            logger.debug("Model %s already in memory, switching.", name)
             return
-            
+
         from qwen_tts import Qwen3TTSModel
-        
-        dtype = torch.float16 if self.device in ("cuda", "mps") else torch.float32
-        
+
+        cached = self._is_model_cached(name)
+        if cached:
+            logger.info("Loading model %s from disk cache...", name)
+        else:
+            logger.info(
+                "Model %s not found in cache — downloading from Hugging Face "
+                "(this may take several minutes on first run)...",
+                name,
+            )
+
+        dtype = torch.float16 if self.device == "cuda" else torch.float32
+        t0 = time.perf_counter()
+
         try:
             tts = Qwen3TTSModel.from_pretrained(name, dtype=dtype)
-        except Exception:
-            # Fallback for older hardware or CPU
+        except Exception as e:
+            logger.warning(
+                "from_pretrained with dtype=%s failed (%s), retrying with defaults...",
+                dtype, e,
+            )
             tts = Qwen3TTSModel.from_pretrained(name)
-        
-        if hasattr(tts, "model"):
+
+        elapsed_download = time.perf_counter() - t0
+        logger.info("Model weights ready in %.1fs", elapsed_download)
+
+        if hasattr(tts, "model") and self.device != "cpu":
+            logger.info("Transferring model to %s...", self.device)
+            t1 = time.perf_counter()
             tts.model.to(self.device)
             tts.device = torch.device(self.device)
+            logger.info(
+                "Model on %s in %.1fs", self.device, time.perf_counter() - t1
+            )
 
         self._loaded_models[name] = tts
         self._active_model_name = name
-        
+
         # Invalidate cache if CustomVoice is loaded
         if name == self.MODEL_CUSTOM_VOICE:
             self._speakers = None

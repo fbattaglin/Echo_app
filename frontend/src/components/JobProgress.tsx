@@ -24,6 +24,8 @@ export function JobProgress({ job }: Props) {
         ? "bg-error-600"
         : "bg-primary-600";
 
+  // Pulse the bar when stuck in early download phase to signal "still working"
+  const downloading = running && job.progress <= 0.10;
   const pct = Math.round(job.progress * 100);
   const statusLabel = job.status ? STATUS_LABELS[job.status] ?? "Processing…" : "Processing…";
 
@@ -49,8 +51,8 @@ export function JobProgress({ job }: Props) {
         aria-label="Job progress"
       >
         <div
-          className={`h-full rounded-full transition-all duration-500 ease-out ${barColor}`}
-          style={{ width: `${pct}%` }}
+          className={`h-full rounded-full transition-all duration-500 ease-out ${barColor} ${downloading ? "animate-pulse" : ""}`}
+          style={{ width: `${Math.max(pct, downloading ? 8 : 0)}%` }}
         />
       </div>
 

@@ -17,6 +17,8 @@ env/
 .coverage.*
 htmlcov/
 .pytest_cache/
+# Ad-hoc local test scripts (not part of the test suite)
+test_tts_issue.py
 
 # ── Node / Frontend ────────────────────────────────────────────────────────────
 frontend/node_modules/

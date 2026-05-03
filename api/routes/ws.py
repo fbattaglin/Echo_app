@@ -1,5 +1,6 @@
 # filepath: api/routes/ws.py
 import asyncio
+import logging
 import os
 import re
 
@@ -36,10 +37,6 @@ async def ws_job(
     try:
         record = store.get(job_id)
         if record is not None:
-            # Always emit the current snapshot so the client syncs immediately,
-            # regardless of whether the job is pending, running, or finished.
-            # Without this, progress updates fired before the WS handshake are
-            # lost and the client shows nothing until the next queued update.
             snapshot = WsProgressMessage(
                 job_id=job_id,
                 status=record.status,
@@ -66,14 +63,16 @@ async def ws_job(
                 if msg.status in _TERMINAL:
                     break
             except asyncio.TimeoutError:
-                # Keepalive ping — frontend filters {"type":"ping"}
-                try:
-                    await ws.send_text('{"type":"ping"}')
-                except WebSocketDisconnect:
-                    break
+                await ws.send_text('{"type":"ping"}')
             except WebSocketDisconnect:
                 break
 
+    except WebSocketDisconnect:
+        # Client dropped (code 1005/1006) — this is expected during long operations.
+        # Log cleanly and exit without crashing the ASGI application.
+        logging.getLogger(__name__).debug(
+            "WS client disconnected for job %s", job_id
+        )
     finally:
         store.unsubscribe(job_id, q)
         try:

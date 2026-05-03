@@ -15,7 +15,7 @@ Powered by the **Qwen3-TTS (0.6B/1.7B)** architecture, Echo delivers mind-blowin
 - ⚡️ **Blisteringly Fast**: With a highly optimized asynchronous backend, Echo decouples GPU inference from disk I/O. Experience near-instant generation with **<100ms Time-To-First-Byte (TTFB)**.
 - 🎨 **Prompt-to-Voice Design**: Don't waste time scrolling through generic voices. Ask for a *"deep, raspy, dramatic male voice"* and let the engine synthesize the perfect speaker from scratch.
 - 👯 **Zero-Shot Voice Cloning**: Got a 3-second audio clip? That’s all you need. Upload a snippet and Echo will clone the voice with stunning accuracy.
-- 🍏 **Hardware Aware**: First-class support for **Apple Silicon (MPS)** and **NVIDIA (CUDA)**. Echo dynamically shifts into half-precision (FP16/BF16) to squeeze maximum performance out of your VRAM.
+- 🍏 **Hardware Aware**: **NVIDIA (CUDA)** runs inference in float16 for maximum GPU throughput. On **Apple Silicon and CPU-only** machines, Echo uses PyTorch CPU with float32 — Qwen3-TTS is uniquely efficient on CPU and delivers great quality without needing a discrete GPU.
 - 🗂️ **Excel Batch Processing**: Need to generate 500 audio files for a marketing campaign? Drop an `.xlsx` file into the UI, grab a coffee, and download a `.zip` archive containing your MP3s.
 - 💅 **Premium React UI**: A sleek, minimal React + Vite frontend that feels like a high-end enterprise tool, complete with real-time WebSocket progress bars and interactive waveforms.
 
