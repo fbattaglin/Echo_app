@@ -1,5 +1,15 @@
 import os
+import warnings
 import uvicorn
+
+# Suppress a known-benign Python multiprocessing warning that fires when uvicorn's
+# --reload subprocess is killed via SIGTERM during Ctrl+C. The OS reclaims the
+# semaphores; this warning is cosmetic noise. See: python/cpython#90549
+warnings.filterwarnings(
+    "ignore",
+    message="resource_tracker: There appear to be",
+    category=UserWarning,
+)
 
 if __name__ == "__main__":
     # Enable reload only in development mode
